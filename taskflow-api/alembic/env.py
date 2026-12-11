@@ -1,50 +1,36 @@
-from logging.config import fileConfig
+"""Run migrations from the CLI or against a test-owned connection."""
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import create_engine
+from sqlalchemy.engine import Connection
+from sqlalchemy.pool import NullPool
 
 from app.config import settings
-from app.database import Base
-from app import models  # noqa: F401
-
-config = context.config
-
-if config.config_file_name is not None:
-    fileConfig(config.config_file_name, disable_existing_loggers=False)
-
-database_url = config.attributes.get("database_url", settings.database_url)
-config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
-target_metadata = Base.metadata
+from app.models import MappingBase
 
 
-def run_migrations_offline() -> None:
-    url = config.get_main_option("sqlalchemy.url")
-    context.configure(
-        url=url,
-        target_metadata=target_metadata,
-        literal_binds=True,
-        dialect_opts={"paramstyle": "named"},
-    )
-
+def run(connection: Connection) -> None:
+    context.configure(connection=connection, target_metadata=MappingBase.metadata)
     with context.begin_transaction():
         context.run_migrations()
 
 
-def run_migrations_online() -> None:
-    connectable = engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-    )
-
-    with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
-
-        with context.begin_transaction():
-            context.run_migrations()
-
-
 if context.is_offline_mode():
-    run_migrations_offline()
+    context.configure(
+        url=settings.database_url,
+        literal_binds=True,
+        target_metadata=MappingBase.metadata,
+    )
+    with context.begin_transaction():
+        context.run_migrations()
+elif connection := context.config.attributes.get("connection"):
+    run(connection)
 else:
-    run_migrations_online()
+    engine = create_engine(
+        settings.database_url, poolclass=NullPool, hide_parameters=True
+    )
+    try:
+        with engine.connect() as connection:
+            run(connection)
+    finally:
+        engine.dispose()

@@ -1,7 +1,11 @@
+# Web service
 fastapi==0.115.0
-uvicorn[standard]==0.32.0
-sqlalchemy==2.0.36
-psycopg2-binary==2.9.10
-alembic==1.13.3
 pydantic==2.9.2
 pydantic-settings==2.6.0
+typing-extensions>=4.12,<5
+uvicorn[standard]==0.32.0
+
+# Database access and migration
+alembic==1.13.3
+psycopg2-binary==2.9.10
+sqlalchemy==2.0.36

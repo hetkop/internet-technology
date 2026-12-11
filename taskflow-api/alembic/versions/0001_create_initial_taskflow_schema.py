@@ -1,109 +1,92 @@
-"""Create initial TaskFlow schema"""
+"""Baseline schema for the five persisted TaskFlow resources."""
 
+import sqlalchemy as db
 from alembic import op
-import sqlalchemy as sa
-
 
 revision = "0001"
 down_revision = None
 branch_labels = None
 depends_on = None
 
+TABLE_ORDER = ("users", "projects", "labels", "tasks", "comments")
+
+
+def identity_columns():
+    return (
+        db.Column("id", db.Integer, primary_key=True),
+        db.Column(
+            "created_at",
+            db.DateTime(timezone=True),
+            nullable=False,
+            server_default=db.func.now(),
+        ),
+    )
+
 
 def upgrade() -> None:
     op.create_table(
-        "labels",
-        sa.Column("name", sa.String(length=100), nullable=False),
-        sa.Column("color", sa.String(length=7), nullable=True),
-        sa.Column(
-            "created_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.func.now(),
-            nullable=False,
-        ),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("name"),
+        "users",
+        *identity_columns(),
+        db.Column("email", db.String(254), nullable=False, unique=True),
+        db.Column("name", db.String(200), nullable=False),
     )
     op.create_table(
         "projects",
-        sa.Column("name", sa.String(length=200), nullable=False),
-        sa.Column("description", sa.Text(), nullable=True),
-        sa.Column(
-            "created_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.func.now(),
-            nullable=False,
-        ),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.PrimaryKeyConstraint("id"),
+        *identity_columns(),
+        db.Column("description", db.Text),
+        db.Column("name", db.String(200), nullable=False),
     )
     op.create_table(
-        "users",
-        sa.Column("name", sa.String(length=200), nullable=False),
-        sa.Column("email", sa.String(length=254), nullable=False),
-        sa.Column(
-            "created_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.func.now(),
-            nullable=False,
-        ),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("email"),
+        "labels",
+        *identity_columns(),
+        db.Column("color", db.String(7)),
+        db.Column("name", db.String(100), nullable=False, unique=True),
     )
     op.create_table(
         "tasks",
-        sa.Column("project_id", sa.Integer(), nullable=False),
-        sa.Column("assignee_id", sa.Integer(), nullable=True),
-        sa.Column("label_id", sa.Integer(), nullable=True),
-        sa.Column("title", sa.String(length=200), nullable=False),
-        sa.Column("description", sa.Text(), nullable=True),
-        sa.Column(
-            "status", sa.String(length=50), server_default="open", nullable=False
-        ),
-        sa.Column(
-            "priority", sa.String(length=10), server_default="medium", nullable=False
-        ),
-        sa.Column(
-            "created_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.func.now(),
+        *identity_columns(),
+        db.Column("title", db.String(200), nullable=False),
+        db.Column("description", db.Text),
+        db.Column("status", db.String(50), nullable=False, server_default="open"),
+        db.Column("priority", db.String(10), nullable=False, server_default="medium"),
+        db.Column(
+            "project_id",
+            db.Integer,
+            db.ForeignKey("projects.id", ondelete="CASCADE"),
             nullable=False,
         ),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.CheckConstraint(
-            "priority IN ('low', 'medium', 'high')", name="ck_tasks_priority"
+        db.Column(
+            "assignee_id", db.Integer, db.ForeignKey("users.id", ondelete="SET NULL")
         ),
-        sa.CheckConstraint(
+        db.Column(
+            "label_id", db.Integer, db.ForeignKey("labels.id", ondelete="SET NULL")
+        ),
+        db.CheckConstraint(
             "status IN ('open', 'in_progress', 'done')", name="ck_tasks_status"
         ),
-        sa.ForeignKeyConstraint(["assignee_id"], ["users.id"], ondelete="SET NULL"),
-        sa.ForeignKeyConstraint(["label_id"], ["labels.id"], ondelete="SET NULL"),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("id"),
+        db.CheckConstraint(
+            "priority IN ('low', 'medium', 'high')", name="ck_tasks_priority"
+        ),
     )
     op.create_table(
         "comments",
-        sa.Column("task_id", sa.Integer(), nullable=False),
-        sa.Column("author_id", sa.Integer(), nullable=False),
-        sa.Column("body", sa.Text(), nullable=False),
-        sa.Column(
-            "created_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.func.now(),
+        *identity_columns(),
+        db.Column(
+            "author_id",
+            db.Integer,
+            db.ForeignKey("users.id", ondelete="RESTRICT"),
             nullable=False,
         ),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.ForeignKeyConstraint(["author_id"], ["users.id"], ondelete="RESTRICT"),
-        sa.ForeignKeyConstraint(["task_id"], ["tasks.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("id"),
+        db.Column(
+            "task_id",
+            db.Integer,
+            db.ForeignKey("tasks.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        db.Column("body", db.Text, nullable=False),
     )
 
 
 def downgrade() -> None:
-    op.drop_table("comments")
-    op.drop_table("tasks")
-    op.drop_table("users")
-    op.drop_table("projects")
-    op.drop_table("labels")
+    for name in reversed(TABLE_ORDER):
+        op.drop_table(name)

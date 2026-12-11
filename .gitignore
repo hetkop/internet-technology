@@ -1,8 +1,11 @@
-.env
-.venv/
+# Python build and verification output
 __pycache__/
-*.py[cod]
-*.log
+*.pyc
+.mypy_cache/
 .pytest_cache/
 .ruff_cache/
-.mypy_cache/
+
+# Workstation-specific files
+.venv/
+.env
+*.log

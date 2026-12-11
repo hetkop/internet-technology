@@ -7,53 +7,61 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.main import app
+from app.main import create_app
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture(scope="session")
 def db_engine(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Engine]:
-    sqlite_file = tmp_path_factory.mktemp("db") / "taskflow.sqlite3"
-    database_url = os.environ.get("TEST_DATABASE_URL", f"sqlite:///{sqlite_file}")
-    engine = create_engine(database_url)
-
+    url = os.getenv("TEST_DATABASE_URL")
+    if url is None:
+        database = tmp_path_factory.mktemp("taskflow") / "tests.sqlite3"
+        url = f"sqlite:///{database}"
+    engine = create_engine(url)
     if engine.dialect.name == "sqlite":
 
         @event.listens_for(engine, "connect")
-        def enable_foreign_keys(connection, _record):
-            connection.isolation_level = None
-            connection.execute("PRAGMA foreign_keys=ON")
+        def sqlite_connect(driver_connection, _):
+            driver_connection.isolation_level = None
+            driver_connection.execute("PRAGMA foreign_keys = ON")
 
         @event.listens_for(engine, "begin")
-        def begin_transaction(connection):
+        def sqlite_begin(connection):
             connection.exec_driver_sql("BEGIN")
 
-    config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
-    config.attributes["database_url"] = database_url
-    command.upgrade(config, "head")
-    try:
-        yield engine
-    finally:
-        engine.dispose()
+    migration_config = Config(str(ROOT / "alembic.ini"))
+    with engine.begin() as connection:
+        migration_config.attributes["connection"] = connection
+        command.upgrade(migration_config, "head")
+    yield engine
+    engine.dispose()
 
 
 @pytest.fixture
-def client(db_engine: Engine) -> Iterator[TestClient]:
-    with db_engine.connect() as connection, connection.begin() as transaction:
-
-        def override_db() -> Iterator[Session]:
-            with Session(
-                bind=connection, join_transaction_mode="create_savepoint"
-            ) as session:
-                yield session
-
-        app.dependency_overrides[get_db] = override_db
+def isolated_transaction(db_engine: Engine) -> Iterator[Connection]:
+    with db_engine.connect() as connection:
+        tx = connection.begin()
         try:
-            with TestClient(app) as client:
-                yield client
+            yield connection
         finally:
-            app.dependency_overrides.pop(get_db)
-            transaction.rollback()
+            tx.rollback()
+
+
+@pytest.fixture
+def client(isolated_transaction: Connection) -> Iterator[TestClient]:
+    service = create_app()
+
+    def session_in_savepoint():
+        with Session(
+            bind=isolated_transaction, join_transaction_mode="create_savepoint"
+        ) as session:
+            yield session
+
+    service.dependency_overrides[get_db] = session_in_savepoint
+    with TestClient(service) as http:
+        yield http

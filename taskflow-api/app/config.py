@@ -1,19 +1,22 @@
-from typing import Literal
+"""Configuration read once when the application starts."""
 
-from pydantic import field_validator
+from typing import Annotated, Literal
+
+from pydantic import BeforeValidator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 
-class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+def normalized_level(value: object) -> object:
+    return value.upper().strip() if isinstance(value, str) else value
+
+
+class Environment(BaseSettings):
+    model_config = SettingsConfigDict(extra="ignore", env_file=".env")
 
     database_url: str = "postgresql+psycopg2://taskflow:taskflow@db:5432/taskflow"
-    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
-
-    @field_validator("log_level", mode="before")
-    @classmethod
-    def normalize_log_level(cls, value: str) -> str:
-        return value.strip().upper()
+    log_level: Annotated[LogLevel, BeforeValidator(normalized_level)] = "INFO"
 
 
-settings = Settings()
+settings = Environment()
