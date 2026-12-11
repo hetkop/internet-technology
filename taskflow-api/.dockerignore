@@ -1,10 +1,10 @@
-.git
-.env
-.env.*
-.venv
-**/__pycache__
-*.py[cod]
-.pytest_cache
-.ruff_cache
-.mypy_cache
-tests
+# The image contains the API and migrations only.
+*
+!app/
+!app/**/*.py
+!alembic/
+!alembic/**/*.py
+!alembic/*.mako
+!alembic.ini
+!requirements.txt
+!start.sh

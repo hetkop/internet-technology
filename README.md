@@ -1,112 +1,72 @@
-# Интернет-технологии
+# Практикум по интернет-технологиям
 
-В корне репозитория находится игра на Python с журналом событий. В каталоге `taskflow-api` — REST API с PostgreSQL. GitHub Actions проверяет оба проекта.
+Репозиторий содержит игру с журналированием, REST API для управления задачами и автоматические проверки на GitHub Actions.
 
-## 1. Тетрис
+## Запустить игру
 
-Установи Python 3.12 с Tkinter и запусти игру из корня репозитория.
+Нужны Python 3.12 и Tkinter. Запуск из корня репозитория:
 
 ```bash
-python main.py
+LOG_LEVEL=DEBUG python main.py
 ```
 
-Стрелки **←** и **→** двигают фигуру, **↑** поворачивает её, **↓** опускает. За каждую заполненную линию начисляется 100 очков. Игра завершается, когда для новой фигуры нет места.
+Стрелки влево и вправо двигают блоки, стрелка вверх поворачивает, стрелка вниз ускоряет спуск. Полный ряд приносит 100 очков. Правила поля и обработка столкновений реализованы в `falling_blocks.py`. Окно и клавиатура обслуживаются в `main.py`.
 
-## 2. Журнал логов
+Игра пишет сообщения в консоль и в `tetris.log`. По умолчанию включён `DEBUG`. Можно установить `LOG_LEVEL=WARNING`, чтобы оставить предупреждения и ошибки.
 
-Игра пишет сообщения в консоль и в `tetris.log` в рабочем каталоге. Уровень по умолчанию — `DEBUG`. Переменная `LOG_LEVEL` задаёт минимальный уровень.
-
-| Уровень | Пример события |
+| Событие | Уровень |
 | --- | --- |
-| `DEBUG` | Новая фигура, успешный поворот или фиксация |
-| `INFO` | Запуск, очистка линии со счётом или закрытие окна |
-| `WARNING` | Движение или поворот заблокированы |
-| `ERROR` | Демонстрационное сообщение по клавише **E** в английской раскладке |
-| `CRITICAL` | Переполнение поля или ошибка запуска Tkinter |
+| Фигура появилась или переместилась | DEBUG |
+| Открытие окна, очистка ряда, завершение | INFO |
+| Заблокированный ход | WARNING |
+| Нажатие E для демонстрации ошибки | ERROR |
+| Поле заполнено или Tkinter не смог открыть окно | CRITICAL |
 
-**PowerShell**
+## Запустить TaskFlow
 
-```powershell
-$env:LOG_LEVEL = "WARNING"
-python main.py
-Remove-Item Env:LOG_LEVEL
-```
-
-**Bash и zsh**
-
-```bash
-LOG_LEVEL=WARNING python main.py
-```
-
-При `WARNING` в новых записях будут только `WARNING`, `ERROR` и `CRITICAL`. Если в названии уровня опечатка, игра запишет предупреждение и продолжит с `DEBUG`. Файл дописывается при каждом запуске.
-
-## 3. TaskFlow API
-
-API использует FastAPI, Pydantic, синхронный SQLAlchemy 2, PostgreSQL 16 и миграции Alembic. Для запуска нужен Docker с Compose.
+В каталоге API поднимаются PostgreSQL и контейнер FastAPI. Скрипт запуска применяет миграции Alembic после готовности базы.
 
 ```bash
 cd taskflow-api
-docker compose up --build -d --wait
+cp .env.example .env
+docker compose up --build --wait
 ```
 
-- [Swagger UI](http://localhost:8000/docs) описывает операции и позволяет их вызвать.
-- [GET /health](http://localhost:8000/health) выполняет запрос к БД. При успешном подключении он возвращает `200` и `{"status":"ok","database":"up"}`, при недоступности БД — `503`.
-- `docker compose exec api alembic current` показывает применённую ревизию.
+Открой [Swagger UI](http://localhost:8000/docs) или проверь [состояние БД](http://localhost:8000/health). При недоступной БД проверка возвращает HTTP 503. Порт меняется через `API_PORT`, уровень сообщений API — через `LOG_LEVEL`.
 
-Compose ждёт готовности PostgreSQL, применяет миграции и запускает API. Остановка через `docker compose down` сохраняет данные в томе `pgdata`.
+| Путь | Ресурс и фильтры |
+| --- | --- |
+| `/v1/projects` | Проекты |
+| `/v1/users` | Пользователи |
+| `/v1/labels` | Метки |
+| `/v1/tasks` | Задачи. Фильтры `project_id`, `assignee_id`, `label_id`, `status`, `priority` |
+| `/v1/comments` | Комментарии. Фильтры `task_id`, `author_id` |
 
-| Ресурс | Путь | Фильтры списка |
-| --- | --- | --- |
-| Пользователи | `/v1/users` | |
-| Проекты | `/v1/projects` | |
-| Метки | `/v1/labels` | |
-| Задачи | `/v1/tasks` | `project_id`, `status`, `priority`, `assignee_id`, `label_id` |
-| Комментарии | `/v1/comments` | `task_id`, `author_id` |
+Каждый ресурс поддерживает список, создание и операции с записью по ID. `PATCH` изменяет только переданные поля. За уникальность и ссылочную целостность отвечает PostgreSQL. При нарушении ограничения запрос завершается с HTTP 409.
 
-У каждого ресурса есть список, получение одной записи, создание, частичное обновление и удаление. `POST` возвращает `201`, `DELETE` — `204` без тела. Отсутствующая запись даёт `404`, конфликт уникальности или связи — `409`, ошибка валидации тела — `422`. `PATCH` меняет только переданные поля. В схеме Swagger значение `null` разрешено для полей, которые можно очистить, например для `description` проекта или `assignee_id` задачи.
-
-При необходимости скопируй `.env.example` в `.env` в каталоге `taskflow-api`. В нём можно настроить `LOG_LEVEL`, параметры PostgreSQL и `DATABASE_URL`. Переменная `API_PORT` меняет внешний порт API. При смене реквизитов PostgreSQL обнови и `DATABASE_URL`.
-
-## 4. Проверки на своём ПК
-
-Команды выполняются из корня репозитория. Тесты игры не требуют открытого окна. Тесты API по умолчанию используют временную SQLite. PostgreSQL можно проверить через Docker по шагам выше или задать `TEST_DATABASE_URL` для отдельной тестовой базы.
-
-**Windows PowerShell**
-
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r taskflow-api/requirements-dev.txt
-.\.venv\Scripts\python.exe -m ruff check .
-.\.venv\Scripts\python.exe -m ruff format --check .
-.\.venv\Scripts\python.exe -m mypy main.py taskflow-api/app
-.\.venv\Scripts\python.exe -m unittest discover -s tests
-Set-Location taskflow-api
-..\.venv\Scripts\python.exe -m pytest
-Set-Location ..
+```bash
+curl -fsS -X POST http://localhost:8000/v1/projects \
+  -H 'Content-Type: application/json' \
+  --data '{"name":"Подготовка к зачёту","description":"Собрать примеры для демонстрации"}'
+curl -fsS 'http://localhost:8000/v1/tasks?status=open&priority=high'
+docker compose exec api alembic current
+docker compose down
 ```
 
-**Linux и macOS**
+Данные сохраняются в томе `pgdata` после остановки. Если меняешь реквизиты PostgreSQL в локальной конфигурации, обнови и `DATABASE_URL`. Специальные символы в логине и пароле для URL нужно закодировать.
+
+## Проверить работу
+
+Команды выполняются из корня:
 
 ```bash
 python3.12 -m venv .venv
-.venv/bin/python -m pip install -r taskflow-api/requirements-dev.txt
-.venv/bin/python -m ruff check .
-.venv/bin/python -m ruff format --check .
-.venv/bin/python -m mypy main.py taskflow-api/app
-.venv/bin/python -m unittest discover -s tests
-cd taskflow-api
-../.venv/bin/python -m pytest
-cd ..
+source .venv/bin/activate
+python -m pip install -r taskflow-api/requirements-dev.txt
+python -m ruff check .
+python -m ruff format --check .
+python -m mypy main.py falling_blocks.py taskflow-api/app
+python -m pytest
 ```
 
-## 5. CI в GitHub Actions
-
-Файл `.github/workflows/ci.yml` запускает три задания на push и pull request.
-
-| Задание | Что проверяет |
-| --- | --- |
-| `style` | Стиль и форматирование Python-кода через Ruff |
-| `analyzer` | Типы игры и API через mypy |
-| `tests` | Unit-тесты игры и логов через unittest, тесты API на PostgreSQL 16 через pytest |
-
-Unit-тесты игры проверяют перемещение, столкновение со стеной, блокировку поворота, очистку линии и завершение игры. Отдельная проверка сравнивает лог-файл и вывод в консоль при разных значениях `LOG_LEVEL`, включая опечатку. Тест `/health` проверяет ответы при сбое и после восстановления подключения к БД.
+В CI три задания. `style` проверяет формат и стиль. `analyzer` проверяет типы. `tests` запускает тесты с PostgreSQL и проверяет запуск через Docker Compose. Локально pytest использует временную SQLite, а переменная `TEST_DATABASE_URL` позволяет подключить отдельную тестовую PostgreSQL.

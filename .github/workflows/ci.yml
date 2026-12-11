@@ -1,59 +1,75 @@
-name: CI
+name: Coursework checks
 
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
 
 permissions:
   contents: read
+
+env:
+  PYTHON_VERSION: "3.12"
 
 jobs:
   style:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
-      - run: python -m pip install -r taskflow-api/requirements-dev.txt
-      - run: ruff check .
-      - run: ruff format --check .
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Lint and check formatting
+        run: |
+          python -m pip install ruff==0.7.2
+          python -m ruff check .
+          python -m ruff format --check .
 
   analyzer:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
-      - run: python -m pip install -r taskflow-api/requirements-dev.txt
-      - run: mypy main.py taskflow-api/app
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Type-check the game and API
+        run: |
+          python -m pip install -r taskflow-api/requirements-dev.txt
+          python -m mypy main.py falling_blocks.py taskflow-api/app
 
   tests:
     runs-on: ubuntu-latest
     services:
-      postgres:
+      db:
         image: postgres:16
         env:
-          POSTGRES_USER: taskflow
-          POSTGRES_PASSWORD: taskflow
-          POSTGRES_DB: taskflow_test
+          POSTGRES_USER: runner
+          POSTGRES_PASSWORD: runner
+          POSTGRES_DB: coursework_test
         ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U taskflow -d taskflow_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      TEST_DATABASE_URL: postgresql+psycopg2://taskflow:taskflow@localhost:5432/taskflow_test
+          - 5432/tcp
+        options: --health-cmd "pg_isready -U runner -d coursework_test" --health-interval 2s --health-timeout 4s --health-retries 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
-      - run: sudo apt-get update && sudo apt-get install -y tk
-      - run: python -m pip install -r taskflow-api/requirements-dev.txt
-      - name: Unit-тесты Тетриса и журналирования
-        run: python -m unittest discover -s tests
-      - name: Тесты TaskFlow API
-        run: python -m pytest
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Run game and API tests
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg2://runner:runner@127.0.0.1:${{ job.services.db.ports[5432] }}/coursework_test
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends tk
+          python -m pip install -r taskflow-api/requirements-dev.txt
+          python -m pytest
+      - name: Build and verify the Compose deployment
         working-directory: taskflow-api
+        env:
+          API_PORT: "18000"
+        run: |
+          docker compose up --build --wait --wait-timeout 60
+          curl --fail-with-body --silent --show-error http://127.0.0.1:18000/health
+          docker compose exec -T api alembic check
+      - name: Release temporary Compose resources
+        if: always()
+        working-directory: taskflow-api
+        run: docker compose down --volumes
